@@ -5,213 +5,233 @@
 #include <string.h>
 #include "osmem.h"
 #include "block_meta.h"
-
-/* defining relevant macros */
-#define MMAP_THRESHOLD (128 * 1024)
+#include <stddef.h>
+#define PRAG_MMAP 128 * 1024
 #define ALIGNMENT 8
 #define ALIGN(size) (((size) + (ALIGNMENT-1)) & ~(ALIGNMENT-1))
-#define STRUCT_SIZE (ALIGN(sizeof(struct block_meta)))
-#define PAGE_SIZE getpagesize()
-#define MIN(a, b) ((a < b) ? (a) : (b))
-
 int check_sbrk;
-struct block_meta *block_start_brk;
-struct block_meta *block_start_mmap;
+struct block_meta *head;
+struct block_meta *block_for_mmap;
 
-/*
- * Pre-allocating with the maximum size of a block for malloc or calloc
- * and returning the pointer to the block
- */
-struct block_meta *preallocate(int is_malloc)
+
+void split_block(struct block_meta *block, size_t size)
 {
-    struct block_meta *temp_block = NULL;
-    int threshold = PAGE_SIZE;
-    /*
-     * If we allocate with malloc we preallocate with the maximum size of a
-     * block else we preallocate with the threshold
-     */
-    if (is_malloc)
-        threshold = MMAP_THRESHOLD;
+        struct block_meta *new_block = (struct block_meta*)((char*)block + size);
+        new_block->size = block->size - size;
+        new_block->prev = block;
+        new_block->next = block->next;
+        new_block->status = STATUS_FREE;
+        block->size = size;
+        block->next = new_block;
+            if(new_block->next) {
+                new_block->next->prev = block;
+            }
+    }
 
-    void *brk_ptr = sbrk(MMAP_THRESHOLD);
 
-    DIE(brk_ptr == ((void *)-1), "sbrk");
-    temp_block = (struct block_meta *) brk_ptr;
-    temp_block->size = threshold - STRUCT_SIZE;
-    temp_block->status = STATUS_ALLOC;
-    temp_block->prev = NULL;
-    temp_block->next = NULL;
-    return temp_block;
-}
-
-/* Coalescing the free blocks */
 void coalesce(void)
 {
-    struct block_meta *temp_start = block_start_brk;
+    struct block_meta *tmp = head;
 
-    while (temp_start && temp_start->next != NULL) {
-        if (temp_start->status == STATUS_FREE &&
-            temp_start->next->status == STATUS_FREE) {
-            temp_start->size += temp_start->next->size + STRUCT_SIZE;
-            if (temp_start->next->next != NULL) {
-                temp_start->next->next->prev = temp_start;
-                temp_start->next = temp_start->next->next;
-            } else {
-                temp_start->next = NULL;
+    while (tmp) {
+        if (tmp->status == STATUS_FREE && tmp->next && tmp->next->status == STATUS_FREE) {
+            tmp->size += tmp->next->size + ALIGN(sizeof(struct block_meta));
+            tmp->next = tmp->next->next;
+            if(tmp->next) {
+                tmp->next->prev = tmp;
             }
         } else {
-            temp_start = temp_start->next;
+            tmp = tmp->next;
         }
     }
 }
 
-/* Finding the best free block for the given size */
-struct block_meta *find_best_block(size_t size)
-{
-    struct block_meta *temp_start = block_start_brk;
-    struct block_meta *best_size = NULL;
+struct block_meta *find_best_block(size_t size) {   
+    coalesce();
 
-    while (temp_start != NULL) {
-        if (temp_start->status == STATUS_FREE && temp_start->size >= size)
-            if (best_size == NULL || temp_start->size < best_size->size)
-                best_size = temp_start;
-        temp_start = temp_start->next;
+    struct block_meta *iter = head;
+    struct block_meta *best_block = NULL;
+
+    while (iter) {
+        if (iter->status == STATUS_FREE && iter->size >= size){
+            if(!best_block || iter->size < best_block->size)
+                best_block = iter;
+        }
+            iter = iter->next;
     }
-    return best_size;
+    return best_block;
 }
 
-/*
- * Splitting the block into two blocks, one for the allocation
- * and one for the rest
- */
-void split_block(struct block_meta *use_block, size_t size_check)
+struct block_meta *heap_preallocate(size_t size)
 {
-    struct block_meta *rest_block = (struct block_meta *)(((char *)use_block)
-                                                          + size_check);
-    rest_block->status = STATUS_FREE;
-    rest_block->size = use_block->size - size_check;
-    rest_block->prev = use_block;
-    rest_block->next = use_block->next;
-    use_block->next = rest_block;
-    if (rest_block->next)
-        rest_block->next->prev = rest_block;
-    use_block->size = size_check - STRUCT_SIZE;
-    use_block->status = STATUS_ALLOC;
+    int prag = getpagesize();
+    if(size) {
+        prag = PRAG_MMAP;
+    }
+    struct block_meta *block_prealloc = (struct block_meta *)sbrk(PRAG_MMAP);
+    if(block_prealloc == (void*)-1) return NULL;
+
+    block_prealloc->size = prag - ALIGN(sizeof(struct block_meta));
+    block_prealloc->status = STATUS_ALLOC;
+    block_prealloc-> next = block_prealloc->prev = NULL;
+    if(!head)
+    head = block_prealloc;
+
+    return block_prealloc;
 }
 
-/* Expanding the heap with the given size in order to add the memory block*/
 struct block_meta *expand(size_t size)
 {
-    struct block_meta *temp_start = block_start_brk;
-
-    while (temp_start->next != NULL)
-        temp_start = temp_start->next;
-
-    if (temp_start->status == STATUS_FREE) {
-        void *sbrk_ptr = (void *)sbrk(size - temp_start->size);
-
-        DIE(sbrk_ptr == (void *)-1, "sbrk");
-        temp_start->status = STATUS_ALLOC;
-        temp_start->size = size;
-        return temp_start;
+    struct block_meta *iter = head;
+    while (iter && iter->next) {
+        iter = iter->next;
     }
-    struct block_meta *temp_block = NULL;
-    void *sbrk_ptr = (void *)sbrk(size + STRUCT_SIZE);
+    if (iter && iter->status == STATUS_FREE) {
+        void *ptr = sbrk(size - iter->size);
+        if(ptr == (void *) - 1) return NULL;
+        iter->status = STATUS_ALLOC;
+        iter->size = size;
+        return iter;
+    }
 
-    DIE(sbrk_ptr == (void *)-1, "sbrk");
-    temp_block = (struct block_meta *) sbrk_ptr;
-    temp_block->size = size;
-    temp_block->status = STATUS_ALLOC;
-    temp_block->next = NULL;
-    temp_block->prev = temp_start;
-    temp_start->next = temp_block;
-    return temp_block;
+    struct block_meta *tmp_block = (struct block_meta *)sbrk(size + ALIGN(sizeof(struct block_meta)));
+    if(tmp_block == (void *) - 1) return NULL;
+    tmp_block->size = size;
+    tmp_block->status = STATUS_ALLOC;
+    tmp_block->next = NULL;
+    tmp_block->prev = iter;
+    if (iter) {
+        iter->next = tmp_block;
+    } else {
+        head = tmp_block;
+    }
+    return tmp_block;
 }
-
-/* Allocating memory with mmap */
-struct block_meta *mmap_allocate(size_t size)
-{
-    struct block_meta *temp_block = NULL;
-    void *mmap_ptr = mmap(NULL, size + STRUCT_SIZE, PROT_READ | PROT_WRITE,
-                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-
-    DIE(mmap_ptr == ((void *)-1), "mmap");
-    temp_block = (struct block_meta *)mmap_ptr;
-    temp_block->status = STATUS_MAPPED;
-    temp_block->size = size;
-    temp_block->prev = NULL;
-    temp_block->next = NULL;
-    return temp_block;
-}
-
 
 void *os_malloc(size_t size)
 {
-	/* TODO: Implement os_malloc */
-	int is_malloc = 1;
-    struct block_meta *use_block = NULL;
-
+    /* TODO: Implement os_malloc */
     if (size == 0)
         return NULL;
+    size = ALIGN(size);
 
-    /* If the size is bigger than the threshold we allocate with mmap */
-    if (ALIGN(size) + STRUCT_SIZE >= MMAP_THRESHOLD) {
-        use_block = mmap_allocate(ALIGN(size));
-        if (block_start_mmap == NULL) {
-            block_start_mmap = use_block;
+    if (size + ALIGN(sizeof(struct block_meta)) >= PRAG_MMAP) {
+        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, size + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE,MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (block_mmap == (void *) - 1) {return NULL;}
+        block_mmap->size = size;
+        block_mmap->status = STATUS_MAPPED;
+        block_mmap->next = block_mmap->prev = NULL;
+        if (!block_for_mmap) {
+            block_for_mmap = block_mmap;
         } else {
-            struct block_meta *temp_start = block_start_mmap;
-
-            while (temp_start->next != NULL)
-                temp_start = temp_start->next;
-            use_block->prev = temp_start;
-            temp_start->next = use_block;
+            struct block_meta *iter_mmap = block_for_mmap;
+            while (iter_mmap->next)
+                iter_mmap = iter_mmap->next;
+            block_mmap->prev = iter_mmap;
+            iter_mmap->next = block_mmap;
         }
-        return (void *)(use_block + 1);
+        return (void *)(block_mmap + 1);
     }
 
-    /*
-     * If the size is smaller than the threshold we allocate with brk
-     * also we check if we preallocate or not
-     */
-    if (check_sbrk == 0 && (ALIGN(size) + STRUCT_SIZE) < MMAP_THRESHOLD) {
-        /* First call, preallocate a chunk of memory */
+    if (check_sbrk == 0) {
         check_sbrk = 1;
-        use_block = preallocate(is_malloc);
-        block_start_brk = use_block;
-        return (void *)(use_block + 1);
+        struct block_meta *block_sbrk = heap_preallocate(1);
+        head = block_sbrk;
+        return (void *)(block_sbrk + 1);
     }
 
-    /*
-     * If the size is smaller than the threshold we allocate with brk
-     * without pre-allocation
-     */
-    if (check_sbrk == 1 && (ALIGN(size)) + STRUCT_SIZE < MMAP_THRESHOLD) {
-        coalesce();
-        use_block = find_best_block(ALIGN(size));
-        if (use_block != NULL) {
-            size_t size_check = ALIGN(size) + STRUCT_SIZE;
-
-            if (use_block->size >= (size_check + ALIGN(1)))
-                split_block(use_block, size_check);
-            use_block->status = STATUS_ALLOC;
-            return (void *)(use_block + 1);
+    if (check_sbrk == 1) {
+        struct block_meta *block_sbrk = find_best_block(size);
+        if (block_sbrk) {
+            if (block_sbrk->size >= (size + ALIGN(sizeof(struct block_meta)) + ALIGN(1)))
+                split_block(block_sbrk, size + ALIGN(sizeof(struct block_meta)));
+            block_sbrk->status = STATUS_ALLOC;
+            return (void *)(block_sbrk + 1);
         }
-        use_block = expand(ALIGN(size));
-        return (void *)(use_block + 1);
+        block_sbrk = expand(size);
+        return (void *)(block_sbrk + 1);
     }
-    return (void *)(use_block + 1);
+    return (void *)(NULL + 1);
 }
 
 void os_free(void *ptr)
 {
 	/* TODO: Implement os_free */
+    if (ptr == NULL)
+        return;
+    struct block_meta *temp_block = (struct block_meta *) (((char *) ptr) - ALIGN(sizeof(struct block_meta)));
+
+    if (temp_block->status == STATUS_ALLOC) {
+        /* If the block is allocated with brk we mark it as free */
+        temp_block->status = STATUS_FREE;
+    } else {
+        if (temp_block->status == STATUS_MAPPED) {
+            /* If the block is allocated with mmap we free it */
+            if (temp_block == block_for_mmap) {
+                if (temp_block->next)
+                    temp_block->next->prev = NULL;
+                block_for_mmap = temp_block->next;
+            } else {
+                temp_block->prev->next = temp_block->next;
+                if (temp_block->next)
+                    temp_block->next->prev = temp_block->prev;
+            }
+            int munmap_ret = munmap(temp_block, temp_block->size + ALIGN(sizeof(struct block_meta)));
+
+            DIE(munmap_ret == -1, "munmap");
+        }
+    }
 }
 
 void *os_calloc(size_t nmemb, size_t size)
 {
 	/* TODO: Implement os_calloc */
-	return NULL;
+	if (size == 0)
+        return NULL;
+    size_t dim = size * nmemb;
+    dim = ALIGN(dim);
+
+    if (dim + ALIGN(sizeof(struct block_meta)) >= PRAG_MMAP) {
+        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, dim + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE,MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (block_mmap == (void *) - 1) {return NULL;}
+        block_mmap->size = dim;
+        block_mmap->status = STATUS_MAPPED;
+        block_mmap->next = block_mmap->prev = NULL;
+        if (!block_for_mmap) {
+            block_for_mmap = block_mmap;
+        } else {
+            struct block_meta *iter_mmap = block_for_mmap;
+            while (iter_mmap->next)
+                iter_mmap = iter_mmap->next;
+            block_mmap->prev = iter_mmap;
+            iter_mmap->next = block_mmap;
+        }
+        memset((void *) (block_mmap + 1), 0, dim);
+        return (void *)(block_mmap + 1);
+    }
+
+    if (check_sbrk == 0) {
+        check_sbrk = 1;
+        struct block_meta *block_sbrk = heap_preallocate(1);
+        head = block_sbrk;
+        memset((void *) (block_sbrk + 1), 0, dim);
+        return (void *)(block_sbrk + 1);
+    }
+
+    if (check_sbrk == 1) {
+        struct block_meta *block_sbrk = find_best_block(dim);
+        if (block_sbrk) {
+            if (block_sbrk->size >= (dim + ALIGN(sizeof(struct block_meta)) + ALIGN(1)))
+                split_block(block_sbrk, dim + ALIGN(sizeof(struct block_meta)));
+            block_sbrk->status = STATUS_ALLOC;
+            return (void *)(block_sbrk + 1);
+        }
+        block_sbrk = expand(dim);
+        memset((void *) (block_sbrk + 1), 0, dim);
+        return (void *)(block_sbrk + 1);
+    }
+    memset((void *) (NULL + 1), 0, dim);
+    return (void *)(NULL + 1);
 }
 
 void *os_realloc(void *ptr, size_t size)

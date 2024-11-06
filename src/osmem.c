@@ -6,7 +6,7 @@
 #include "osmem.h"
 #include "block_meta.h"
 #include <stddef.h>
-#define PRAG_MMAP 128 * 1024
+#define PRAG_MMAP (128 * 1024)
 #define ALIGNMENT 8
 #define ALIGN(size) (((size) + (ALIGNMENT-1)) & ~(ALIGNMENT-1))
 int check_sbrk;
@@ -16,14 +16,14 @@ struct block_meta *block_for_mmap;
 
 void split_block(struct block_meta *block, size_t size)
 {
-        struct block_meta *new_block = (struct block_meta*)((char*)block + size);
+        struct block_meta *new_block = (struct block_meta *) ((char *)block + size);
         new_block->size = block->size - size;
         new_block->prev = block;
         new_block->next = block->next;
         new_block->status = STATUS_FREE;
         block->size = size;
         block->next = new_block;
-            if(new_block->next) {
+            if (new_block->next) {
                 new_block->next->prev = block;
             }
     }
@@ -117,7 +117,7 @@ void *os_malloc(size_t size)
 
     if (size + ALIGN(sizeof(struct block_meta)) >= PRAG_MMAP) {
         struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, size + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE,MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (block_mmap == (void *) - 1) {return NULL;}
+        if (block_mmap == (void *) - 1) return NULL;
         block_mmap->size = size;
         block_mmap->status = STATUS_MAPPED;
         block_mmap->next = block_mmap->prev = NULL;
@@ -125,7 +125,7 @@ void *os_malloc(size_t size)
             block_for_mmap = block_mmap;
         } else {
             struct block_meta *iter_mmap = block_for_mmap;
-            while (iter_mmap->next)
+            while (iter_mmap->next) 
                 iter_mmap = iter_mmap->next;
             block_mmap->prev = iter_mmap;
             iter_mmap->next = block_mmap;
@@ -143,7 +143,7 @@ void *os_malloc(size_t size)
     if (check_sbrk == 1) {
         struct block_meta *block_sbrk = find_best_block(size);
         if (block_sbrk) {
-            if (block_sbrk->size >= (size + ALIGN(sizeof(struct block_meta)) + ALIGN(1)))
+            if(block_sbrk->size >= (size + ALIGN(sizeof(struct block_meta)) + ALIGN(1)))
                 split_block(block_sbrk, size + ALIGN(sizeof(struct block_meta)));
             block_sbrk->status = STATUS_ALLOC;
             return (void *)(block_sbrk + 1);

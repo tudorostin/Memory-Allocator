@@ -29,7 +29,7 @@ void split_block(struct block_meta *block, size_t size)
 }
 
 
-void coalesce(void)
+void coalesce()
 {
     struct block_meta *tmp = head;
 
@@ -157,29 +157,19 @@ void *os_malloc(size_t size)
 void os_free(void *ptr)
 {
 	/* TODO: Implement os_free */
-    if (ptr == NULL)
-        return;
-    struct block_meta *temp_block = (struct block_meta *) (((char *) ptr) - ALIGN(sizeof(struct block_meta)));
+    if (!ptr) return;
+    struct block_meta *block = (struct block_meta *)ptr -1;
 
-    if (temp_block->status == STATUS_ALLOC) {
-        /* If the block is allocated with brk we mark it as free */
-        temp_block->status = STATUS_FREE;
-    } else {
-        if (temp_block->status == STATUS_MAPPED) {
-            /* If the block is allocated with mmap we free it */
-            if (temp_block == block_for_mmap) {
-                if (temp_block->next)
-                    temp_block->next->prev = NULL;
-                block_for_mmap = temp_block->next;
-            } else {
-                temp_block->prev->next = temp_block->next;
-                if (temp_block->next)
-                    temp_block->next->prev = temp_block->prev;
-            }
-            int munmap_ret = munmap(temp_block, temp_block->size + ALIGN(sizeof(struct block_meta)));
-
-            DIE(munmap_ret == -1, "munmap");
-        }
+    if (block->status == STATUS_MAPPED) {
+        if (block == block_for_mmap)
+                block_for_mmap = block->next;
+            else
+                block->prev->next = block->next;
+            int result = munmap(block, block->size + ALIGN(sizeof(struct block_meta)));
+            if (result == -1) return;
+    } else if (block->status == STATUS_ALLOC) {
+        block->status = STATUS_FREE;
+        coalesce();
     }
 }
 

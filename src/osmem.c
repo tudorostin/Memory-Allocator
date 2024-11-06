@@ -3,9 +3,9 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <string.h>
+#include <stddef.h>
 #include "osmem.h"
 #include "block_meta.h"
-#include <stddef.h>
 #define PRAG_MMAP (128 * 1024)
 #define ALIGNMENT 8
 #define ALIGN(size) (((size) + (ALIGNMENT-1)) & ~(ALIGNMENT-1))
@@ -114,7 +114,7 @@ void *os_malloc(size_t size)
     size = ALIGN(size);
 
     if (size + ALIGN(sizeof(struct block_meta)) >= PRAG_MMAP) {
-        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, size + ALIGN(sizeof(struct block_meta)), 
+        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, size + ALIGN(sizeof(struct block_meta)),
         PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (block_mmap == (void *) -1) return NULL;
         block_mmap->size = size;
@@ -185,12 +185,14 @@ void os_free(void *ptr)
 void *os_calloc(size_t nmemb, size_t size)
 {
 	/* TODO: Implement os_calloc */
-	if (size <= 0 || nmemb <= 0) return NULL;
+	if (size <= 0 || nmemb <= 0) {
+        return NULL;
+    }
     size_t dim = size * nmemb;
     dim = ALIGN(dim);
 
     if (dim + ALIGN(sizeof(struct block_meta)) >= (size_t)getpagesize()) {
-        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, dim + ALIGN(sizeof(struct block_meta)), 
+        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, dim + ALIGN(sizeof(struct block_meta)),
         PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (block_mmap == (void *) -1) return NULL;
         block_mmap->size = dim;

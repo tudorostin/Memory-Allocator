@@ -39,8 +39,9 @@ void coalesce(void)
             tmp->next = tmp->next->next;
                 if (tmp->next)
                     tmp->next->prev = tmp;
-        } else
+        } else {
             tmp = tmp->next;
+        }
     }
 }
 

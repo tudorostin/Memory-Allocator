@@ -206,7 +206,7 @@ void *os_calloc(size_t nmemb, size_t size)
             block_mmap->prev = iter_mmap;
             iter_mmap->next = block_mmap;
         }
-        memset((void *) (block_mmap + 1), 0, dim);
+        memset((void *)(block_mmap + 1), 0, dim);
         return (void *)(block_mmap + 1);
     }
 
@@ -214,24 +214,24 @@ void *os_calloc(size_t nmemb, size_t size)
         check_sbrk = 1;
         struct block_meta *block_sbrk = heap_preallocate(0);
         head = block_sbrk;
-        memset((void *) (block_sbrk + 1), 0, dim);
+        memset((void *)(block_sbrk + 1), 0, dim);
         return (void *)(block_sbrk + 1);
     }
 
     if (check_sbrk == 1) {
-        coalesce();
         struct block_meta *block_sbrk = find_best_block(dim);
         if (block_sbrk) {
             if (block_sbrk->size >= (dim + ALIGN(sizeof(struct block_meta)) + ALIGN(1)))
                 split_block(block_sbrk, dim + ALIGN(sizeof(struct block_meta)));
             block_sbrk->status = STATUS_ALLOC;
+            memset((void *)(block_sbrk + 1), 0, dim);
             return (void *)(block_sbrk + 1);
         }
         block_sbrk = expand(dim);
         memset((void *) (block_sbrk + 1), 0, dim);
         return (void *)(block_sbrk + 1);
     }
-    memset((void *) (NULL + 1), 0, dim);
+    memset((void *)(NULL + 1), 0, dim);
     return (void *)(NULL + 1);
 }
 

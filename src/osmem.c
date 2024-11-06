@@ -24,9 +24,9 @@ void split_block(struct block_meta *block, size_t size)
     block->size = size;
     block->next = new_block;
     if (new_block->next) {
-        new_block->next->prev = block;
+            new_block->next->prev = block;
         }
-    }
+}
 
 
 void coalesce(void)
@@ -37,24 +37,22 @@ void coalesce(void)
         if (tmp->status == STATUS_FREE && tmp->next && tmp->next->status == STATUS_FREE) {
             tmp->size += tmp->next->size + ALIGN(sizeof(struct block_meta));
             tmp->next = tmp->next->next;
-            if(tmp->next) {
-                tmp->next->prev = tmp;
-            }
-        } else {
+                if(tmp->next) 
+                    tmp->next->prev = tmp;
+        } else
             tmp = tmp->next;
-        }
     }
 }
 
-struct block_meta *find_best_block(size_t size) {   
+struct block_meta *find_best_block(size_t size) {
     coalesce();
 
     struct block_meta *iter = head;
     struct block_meta *best_block = NULL;
 
     while (iter) {
-        if (iter->status == STATUS_FREE && iter->size >= size){
-            if(!best_block || iter->size < best_block->size)
+        if (iter->status == STATUS_FREE && iter->size >= size) {
+            if (!best_block || iter->size < best_block->size)
                 best_block = iter;
         }
             iter = iter->next;

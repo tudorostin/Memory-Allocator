@@ -16,16 +16,16 @@ struct block_meta *block_for_mmap;
 
 void split_block(struct block_meta *block, size_t size)
 {
-struct block_meta *new_block = (struct block_meta *) ((char *) block + size);
-        new_block->size = block->size - size;
-        new_block->prev = block;
-        new_block->next = block->next;
-        new_block->status = STATUS_FREE;
-        block->size = size;
-        block->next = new_block;
-            if (new_block->next) {
-                new_block->next->prev = block;
-            }
+    struct block_meta *new_block = (struct block_meta *) ((char *) block + size);
+    new_block->size = block->size - size;
+    new_block->prev = block;
+    new_block->next = block->next;
+    new_block->status = STATUS_FREE;
+    block->size = size;
+    block->next = new_block;
+    if (new_block->next) {
+        new_block->next->prev = block;
+        }
     }
 
 

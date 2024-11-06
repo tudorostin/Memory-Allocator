@@ -186,12 +186,12 @@ void os_free(void *ptr)
 void *os_calloc(size_t nmemb, size_t size)
 {
 	/* TODO: Implement os_calloc */
-	if (size == 0)
+	if (size <= 0 || nmemb <= 0 )
         return NULL;
     size_t dim = size * nmemb;
     dim = ALIGN(dim);
 
-    if (dim + ALIGN(sizeof(struct block_meta)) >= PRAG_MMAP) {
+    if (dim + ALIGN(sizeof(struct block_meta)) >= (size_t)getpagesize()) {
         struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, dim + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE,MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (block_mmap == (void *) - 1) {return NULL;}
         block_mmap->size = dim;
@@ -212,13 +212,14 @@ void *os_calloc(size_t nmemb, size_t size)
 
     if (check_sbrk == 0) {
         check_sbrk = 1;
-        struct block_meta *block_sbrk = heap_preallocate(1);
+        struct block_meta *block_sbrk = heap_preallocate(0);
         head = block_sbrk;
         memset((void *) (block_sbrk + 1), 0, dim);
         return (void *)(block_sbrk + 1);
     }
 
     if (check_sbrk == 1) {
+        coalesce();
         struct block_meta *block_sbrk = find_best_block(dim);
         if (block_sbrk) {
             if (block_sbrk->size >= (dim + ALIGN(sizeof(struct block_meta)) + ALIGN(1)))

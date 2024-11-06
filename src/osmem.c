@@ -37,7 +37,7 @@ void coalesce(void)
         if (tmp->status == STATUS_FREE && tmp->next && tmp->next->status == STATUS_FREE) {
             tmp->size += tmp->next->size + ALIGN(sizeof(struct block_meta));
             tmp->next = tmp->next->next;
-                if(tmp->next)
+                if (tmp->next)
                     tmp->next->prev = tmp;
         } else
             tmp = tmp->next;
@@ -86,14 +86,14 @@ struct block_meta *expand(size_t size)
     }
     if (iter && iter->status == STATUS_FREE) {
         void *ptr = sbrk(size - iter->size);
-        if(ptr == (void *) -1)return NULL;
+        if (ptr == (void *) -1)return NULL;
         iter->status = STATUS_ALLOC;
         iter->size = size;
         return iter;
     }
 
     struct block_meta *tmp_block = (struct block_meta *)sbrk(size + ALIGN(sizeof(struct block_meta)));
-    if(tmp_block == (void *) -1) return NULL;
+    if (tmp_block == (void *) -1) return NULL;
     tmp_block->size = size;
     tmp_block->status = STATUS_ALLOC;
     tmp_block->next = NULL;
@@ -114,7 +114,8 @@ void *os_malloc(size_t size)
     size = ALIGN(size);
 
     if (size + ALIGN(sizeof(struct block_meta)) >= PRAG_MMAP) {
-        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, size + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, size + ALIGN(sizeof(struct block_meta)), 
+        PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (block_mmap == (void *) -1) return NULL;
         block_mmap->size = size;
         block_mmap->status = STATUS_MAPPED;
@@ -184,13 +185,13 @@ void os_free(void *ptr)
 void *os_calloc(size_t nmemb, size_t size)
 {
 	/* TODO: Implement os_calloc */
-	if (size <= 0 || nmemb <= 0)
-        return NULL;
+	if (size <= 0 || nmemb <= 0) return NULL;
     size_t dim = size * nmemb;
     dim = ALIGN(dim);
 
     if (dim + ALIGN(sizeof(struct block_meta)) >= (size_t)getpagesize()) {
-        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, dim + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, dim + ALIGN(sizeof(struct block_meta)), 
+        PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (block_mmap == (void *) -1) return NULL;
         block_mmap->size = dim;
         block_mmap->status = STATUS_MAPPED;

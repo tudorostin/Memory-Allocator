@@ -24,8 +24,8 @@ void split_block(struct block_meta *block, size_t size)
     block->size = size;
     block->next = new_block;
     if (new_block->next) {
-            new_block->next->prev = block;
-        }
+        new_block->next->prev = block;
+    }
 }
 
 
@@ -37,7 +37,7 @@ void coalesce(void)
         if (tmp->status == STATUS_FREE && tmp->next && tmp->next->status == STATUS_FREE) {
             tmp->size += tmp->next->size + ALIGN(sizeof(struct block_meta));
             tmp->next = tmp->next->next;
-                if(tmp->next) 
+                if(tmp->next)
                     tmp->next->prev = tmp;
         } else
             tmp = tmp->next;
@@ -63,16 +63,16 @@ struct block_meta *find_best_block(size_t size) {
 struct block_meta *heap_preallocate(size_t size)
 {
     int prag = getpagesize();
-    if(size) {
+    if (size) {
         prag = PRAG_MMAP;
     }
     struct block_meta *block_prealloc = (struct block_meta *)sbrk(PRAG_MMAP);
-    if(block_prealloc == (void*)-1) return NULL;
+    if (block_prealloc == (void *)-1) return NULL;
 
     block_prealloc->size = prag - ALIGN(sizeof(struct block_meta));
     block_prealloc->status = STATUS_ALLOC;
-    block_prealloc-> next = block_prealloc->prev = NULL;
-    if(!head)
+    block_prealloc->next = block_prealloc->prev = NULL;
+    if (!head)
     head = block_prealloc;
 
     return block_prealloc;
@@ -86,14 +86,14 @@ struct block_meta *expand(size_t size)
     }
     if (iter && iter->status == STATUS_FREE) {
         void *ptr = sbrk(size - iter->size);
-        if(ptr == (void *) - 1) return NULL;
+        if(ptr == (void *) -1)return NULL;
         iter->status = STATUS_ALLOC;
         iter->size = size;
         return iter;
     }
 
     struct block_meta *tmp_block = (struct block_meta *)sbrk(size + ALIGN(sizeof(struct block_meta)));
-    if(tmp_block == (void *) - 1) return NULL;
+    if(tmp_block == (void *) -1) return NULL;
     tmp_block->size = size;
     tmp_block->status = STATUS_ALLOC;
     tmp_block->next = NULL;
@@ -110,12 +110,12 @@ void *os_malloc(size_t size)
 {
     /* TODO: Implement os_malloc */
     if (size == 0)
-        return NULL;
+    return NULL;
     size = ALIGN(size);
 
     if (size + ALIGN(sizeof(struct block_meta)) >= PRAG_MMAP) {
-        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, size + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE,MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (block_mmap == (void *) - 1) return NULL;
+        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, size + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (block_mmap == (void *) -1) return NULL;
         block_mmap->size = size;
         block_mmap->status = STATUS_MAPPED;
         block_mmap->next = block_mmap->prev = NULL;
@@ -123,7 +123,7 @@ void *os_malloc(size_t size)
             block_for_mmap = block_mmap;
         } else {
             struct block_meta *iter_mmap = block_for_mmap;
-            while (iter_mmap->next) 
+            while (iter_mmap->next)
                 iter_mmap = iter_mmap->next;
             block_mmap->prev = iter_mmap;
             iter_mmap->next = block_mmap;
@@ -141,7 +141,7 @@ void *os_malloc(size_t size)
     if (check_sbrk == 1) {
         struct block_meta *block_sbrk = find_best_block(size);
         if (block_sbrk) {
-            if(block_sbrk->size >= (size + ALIGN(sizeof(struct block_meta)) + ALIGN(1)))
+            if (block_sbrk->size >= (size + ALIGN(sizeof(struct block_meta)) + ALIGN(1)))
                 split_block(block_sbrk, size + ALIGN(sizeof(struct block_meta)));
             block_sbrk->status = STATUS_ALLOC;
             return (void *)(block_sbrk + 1);
@@ -184,14 +184,14 @@ void os_free(void *ptr)
 void *os_calloc(size_t nmemb, size_t size)
 {
 	/* TODO: Implement os_calloc */
-	if (size <= 0 || nmemb <= 0 )
+	if (size <= 0 || nmemb <= 0)
         return NULL;
     size_t dim = size * nmemb;
     dim = ALIGN(dim);
 
     if (dim + ALIGN(sizeof(struct block_meta)) >= (size_t)getpagesize()) {
-        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, dim + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE,MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (block_mmap == (void *) - 1) {return NULL;}
+        struct block_meta *block_mmap =  (struct block_meta *)mmap(NULL, dim + ALIGN(sizeof(struct block_meta)), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (block_mmap == (void *) -1) return NULL;
         block_mmap->size = dim;
         block_mmap->status = STATUS_MAPPED;
         block_mmap->next = block_mmap->prev = NULL;

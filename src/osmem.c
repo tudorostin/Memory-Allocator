@@ -9,7 +9,7 @@
 #define PRAG_MMAP (128 * 1024)
 #define ALIGNMENT 8
 #define ALIGN(size) (((size) + (ALIGNMENT-1)) & ~(ALIGNMENT-1))
-int check_sbrk;
+#define MIN(a, b) ((a < b) ? (a) : (b))
 struct block_meta *head;
 struct block_meta *block_for_mmap;
 
@@ -113,6 +113,8 @@ struct block_meta *expand(size_t size)
 	return tmp_block;
 }
 
+int cnt_malloc;
+
 void *os_malloc(size_t size)
 {
     /* TODO: Implement os_malloc */
@@ -141,15 +143,15 @@ void *os_malloc(size_t size)
 		return (void *)(block_mmap + 1);
 	}
 
-	if (check_sbrk == 0) {
-		check_sbrk = 1;
+	if (cnt_malloc == 0) {
+		cnt_malloc = 1;
 		struct block_meta *block_sbrk = heap_preallocate(1);
 
 		head = block_sbrk;
 		return (void *)(block_sbrk + 1);
 	}
 
-	if (check_sbrk == 1) {
+	if (cnt_malloc == 1) {
 		struct block_meta *block_sbrk = find_best_block(size);
 
 		if (block_sbrk) {
@@ -218,8 +220,8 @@ void *os_calloc(size_t nmemb, size_t size)
 		return (void *)(block_mmap + 1);
 	}
 
-	if (check_sbrk == 0) {
-		check_sbrk = 1;
+	if (cnt_malloc == 0) {
+		cnt_malloc = 1;
 		struct block_meta *block_sbrk = heap_preallocate(0);
 
 		head = block_sbrk;
@@ -227,7 +229,7 @@ void *os_calloc(size_t nmemb, size_t size)
 		return (void *)(block_sbrk + 1);
 	}
 
-	if (check_sbrk == 1) {
+	if (cnt_malloc == 1) {
 		struct block_meta *block_sbrk = find_best_block(dim);
 
 		if (block_sbrk) {
@@ -248,5 +250,74 @@ void *os_calloc(size_t nmemb, size_t size)
 void *os_realloc(void *ptr, size_t size)
 {
 	/* TODO: Implement os_realloc */
-	return NULL;
+	if (ptr == NULL)
+        return os_malloc(size);
+
+    if (size == 0) {
+        os_free(ptr);
+        return NULL;
+    }
+    struct block_meta *use_block = (struct block_meta *) (((char *) ptr) - ALIGN(sizeof(struct block_meta)));
+
+    if (use_block->status == STATUS_FREE)
+        return NULL;
+    if (use_block->size == ALIGN(size))
+        return ptr;
+
+    /*
+     * Memory allocated with mmap cannot be reused so a new block is needed
+     * then copying data and freeing the old one
+     */
+    if (ALIGN(size) + ALIGN(sizeof(struct block_meta)) >= PRAG_MMAP ||
+        use_block->status == STATUS_MAPPED) {
+        void *new_block = os_malloc(size);
+
+        memcpy(new_block, ptr, MIN(use_block->size, ALIGN(size)));
+        os_free(ptr);
+        return new_block;
+    }
+
+    /*
+     * Memory allocated with sbrk can be reused but memory might need
+     * to be expanded. if not, coalesce the blocks and create
+     * new blocks to fit the memory
+     */
+    if (ALIGN(size) + ALIGN(sizeof(struct block_meta)) < PRAG_MMAP) {
+        if (ALIGN(size) > use_block->size) {
+            struct block_meta *temp_start = head;
+
+            while (temp_start->next != NULL)
+                temp_start = temp_start->next;
+            if (use_block->next == NULL) {
+                void *brk_ptr = (void *) sbrk(ALIGN(size) - temp_start->size);
+
+                DIE(brk_ptr == (void *)-1, "sbrk");
+                temp_start->status = STATUS_ALLOC;
+                temp_start->size = ALIGN(size);
+            }
+            while (ALIGN(size) > use_block->size &&
+                   use_block->next && use_block->next->status == STATUS_FREE) {
+                use_block->size += use_block->next->size + ALIGN(sizeof(struct block_meta));
+                if (use_block->next->next) {
+                    use_block->next->next->prev = use_block;
+                    use_block->next = use_block->next->next;
+                } else {
+                    use_block->next = NULL;
+                }
+            }
+            if (ALIGN(size) > use_block->size) {
+                void *new_block = os_malloc(size);
+
+                memcpy(new_block, ptr, MIN(use_block->size, ALIGN(size)));
+                os_free(ptr);
+                return new_block;
+            }
+        }
+
+        if (ALIGN(size) + ALIGN(sizeof(struct block_meta)) + ALIGN(1) <= use_block->size)
+            split_block(use_block, ALIGN(size) + ALIGN(sizeof(struct block_meta)));
+    }
+    return (void *) (use_block + 1);
 }
+	
+

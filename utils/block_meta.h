@@ -27,13 +27,5 @@ struct block_meta {
 #define STATUS_FREE   0
 #define STATUS_ALLOC  1
 #define STATUS_MAPPED 2
-#define PRAG_MMAP (128 * 1024)
-#define ALIGNMENT 8
-#define ALIGN(size) (((size) + (ALIGNMENT-1)) & ~(ALIGNMENT-1))
-struct block_meta *head;
-struct block_meta *block_for_mmap;
-static inline int min(int a, int b)
-{
-	return (a < b) ? a : b;
-}
+
 

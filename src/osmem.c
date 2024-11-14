@@ -6,6 +6,12 @@
 #include <stddef.h>
 #include "osmem.h"
 #include "block_meta.h"
+#define PRAG_MMAP (128 * 1024)
+#define ALIGNMENT 8
+#define ALIGN(size) (((size) + (ALIGNMENT-1)) & ~(ALIGNMENT-1))
+struct block_meta *head;
+struct block_meta *block_for_mmap;
+
 
 void split_block(struct block_meta *block, size_t size)
 {
@@ -241,6 +247,13 @@ void *os_calloc(size_t nmemb, size_t size)
 	}
 	memset((void *)(NULL + 1), 0, dim);
 	return (void *)(NULL + 1);
+}
+
+static inline int min(int a, int b)
+{
+	if (a < b)
+		return a;
+	return b;
 }
 
 void *os_realloc(void *ptr, size_t size)

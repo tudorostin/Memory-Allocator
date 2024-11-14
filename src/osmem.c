@@ -6,11 +6,6 @@
 #include <stddef.h>
 #include "osmem.h"
 #include "block_meta.h"
-#define PRAG_MMAP (128 * 1024)
-#define ALIGNMENT 8
-#define ALIGN(size) (((size) + (ALIGNMENT-1)) & ~(ALIGNMENT-1))
-struct block_meta *head;
-struct block_meta *block_for_mmap;
 
 void split_block(struct block_meta *block, size_t size)
 {
@@ -177,7 +172,8 @@ void os_free(void *ptr)
 			block_for_mmap = block->next;
 		else
 			block->prev->next = block->next;
-			int result = munmap(block, block->size + ALIGN(sizeof(struct block_meta)));
+
+		int result = munmap(block, block->size + ALIGN(sizeof(struct block_meta)));
 
 			if (result == -1)
 				return;
@@ -247,11 +243,6 @@ void *os_calloc(size_t nmemb, size_t size)
 	return (void *)(NULL + 1);
 }
 
-static inline int min(int a, int b)
-{
-	return (a < b) ? a : b;
-}
-
 void *os_realloc(void *ptr, size_t size)
 {
 	if (!ptr)
@@ -262,7 +253,7 @@ void *os_realloc(void *ptr, size_t size)
 	}
 	struct block_meta *block = (struct block_meta *)ptr - 1;
 
-	if (ALIGN(size + sizeof(struct block_meta)) >= PRAG_MMAP) {
+	if (ALIGN(size + sizeof(struct block_meta)) > PRAG_MMAP) {
 		void *ret = os_malloc(size);
 
 		memcpy(ret, ptr, min(block->size, ALIGN(size)));
@@ -278,24 +269,23 @@ void *os_realloc(void *ptr, size_t size)
 	if (block->status == STATUS_MAPPED) {
 		void *ret = os_malloc(size);
 
-		memcpy(ret, ptr, min(block->size, ALIGN(size)));
+		memcpy(ret, ptr, ALIGN(size));
 		os_free(ptr);
 		return ret;
 	}
-
-	if (ALIGN(size) > block->size) {
-		struct block_meta *tmp = head;
+		if (ALIGN(size) > block->size) {
+			struct block_meta *tmp = head;
 
 		size = ALIGN(size);
 		for (; tmp->next; tmp = tmp->next)
 			continue;
 		if (!block->next) {
-			void *brk_ptr = (void *) sbrk(size - tmp->size);
+			void *aux = (void *) sbrk(size - tmp->size);
 
-			if (brk_ptr == (void *) -1)
-				return;
-			tmp->status = STATUS_ALLOC;
+			if (aux == (void *) -1)
+				return NULL;
 			tmp->size = size;
+			tmp->status = STATUS_ALLOC;
 		}
 			while (size > block->size && block->next && block->next->status == STATUS_FREE) {
 				block->size += block->next->size + ALIGN(sizeof(struct block_meta));
@@ -308,9 +298,11 @@ void *os_realloc(void *ptr, size_t size)
 			if (block->size < size) {
 				void *ret = os_malloc(size);
 
-				memcpy(ret, ptr, min(block->size, size));
+				memcpy(ret, ptr, block->size);
 				return ret;
 			}
 		}
+		if (ALIGN(size + sizeof(struct block_meta)) + ALIGN(1) <= block->size)
+			split_block(block, ALIGN(size + sizeof(struct block_meta)));
 	return (void *) (block + 1);
 }
